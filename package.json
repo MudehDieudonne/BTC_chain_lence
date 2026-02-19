@@ -5,7 +5,7 @@
   "main": "index.js",
   "type": "module",
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && mkdir -p dist/web/public && cp -r src/web/public/* dist/web/public/",
     "start": "node dist/cli/index.js",
     "dev": "tsc -w",
     "test": "vitest run",
@@ -23,6 +23,7 @@
   "dependencies": {
     "crypto-js": "^4.2.0",
     "express": "^5.2.1",
+    "multer": "^2.0.2",
     "zod": "^4.3.6"
   }
 }
