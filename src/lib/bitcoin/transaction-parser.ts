@@ -9,31 +9,32 @@ import { Transaction, Vin, Vout } from '../../types/index.js';
  */
 export function parseTransaction(buffer: Buffer): Transaction {
     const reader = new BufferReader(buffer);
+    return parseTransactionFromReader(reader, buffer);
+}
+
+/**
+ * Parses a transaction from a BufferReader.
+ * @param reader The BufferReader.
+ * @param fullBuffer If provided, used to calculate TXID/WTXID.
+ */
+export function parseTransactionFromReader(reader: BufferReader, fullBuffer?: Buffer): Transaction {
+    const startOffset = reader.getOffset();
     const version = reader.readUInt32();
 
     // Check for SegWit marker and flag
-    let segwit = false;
-    const currentOffset = reader.getOffset();
     const marker = reader.readUInt8();
     const flag = reader.readUInt8();
 
     if (marker === 0x00 && flag === 0x01) {
-        segwit = true;
+        return parseSegWitTransaction(reader, fullBuffer, version, startOffset);
     } else {
-        // Not SegWit, reset offset
-        // Actually we need to be careful, reader.getOffset() was before marker/flag
-        // So we just seek back to where marker was
-        // But BufferReader doesn't have seek, let's add it or just recreate
-        const newReader = new BufferReader(buffer);
-        newReader.readUInt32(); // skip version
-        // Now newReader is at the same point as reader would be if we didn't read marker/flag
-        return parseLegacyTransaction(newReader, buffer, version);
+        // Not SegWit, seek back to marker position
+        reader.seek(startOffset + 4);
+        return parseLegacyTransaction(reader, fullBuffer, version, startOffset);
     }
-
-    return parseSegWitTransaction(reader, buffer, version);
 }
 
-function parseLegacyTransaction(reader: BufferReader, rawBuffer: Buffer, version: number): Transaction {
+function parseLegacyTransaction(reader: BufferReader, fullBuffer: Buffer | undefined, version: number, startOffset: number): Transaction {
     const vinCount = Number(reader.readVarInt());
     const vin: Vin[] = [];
     for (let i = 0; i < vinCount; i++) {
@@ -47,9 +48,10 @@ function parseLegacyTransaction(reader: BufferReader, rawBuffer: Buffer, version
     }
 
     const locktime = reader.readUInt32();
+    const endOffset = reader.getOffset();
 
-    // For legacy transactions, TXID is double-sha256 of the raw bytes
-    const txid = reverseHex(hash256(rawBuffer).toString('hex'));
+    const txBuffer = fullBuffer ? fullBuffer.slice(startOffset, endOffset) : reader.getBuffer().slice(startOffset, endOffset);
+    const txid = reverseHex(hash256(txBuffer).toString('hex'));
 
     return {
         txid,
@@ -59,13 +61,13 @@ function parseLegacyTransaction(reader: BufferReader, rawBuffer: Buffer, version
         segwit: false,
         vin,
         vout,
-        size_bytes: rawBuffer.length,
-        weight: rawBuffer.length * 4,
-        vbytes: rawBuffer.length,
+        size_bytes: txBuffer.length,
+        weight: txBuffer.length * 4,
+        vbytes: txBuffer.length,
     };
 }
 
-function parseSegWitTransaction(reader: BufferReader, rawBuffer: Buffer, version: number): Transaction {
+function parseSegWitTransaction(reader: BufferReader, fullBuffer: Buffer | undefined, version: number, startOffset: number): Transaction {
     const vinCount = Number(reader.readVarInt());
     const vin: Vin[] = [];
     for (let i = 0; i < vinCount; i++) {
@@ -78,7 +80,6 @@ function parseSegWitTransaction(reader: BufferReader, rawBuffer: Buffer, version
         vout.push(parseVout(reader, i));
     }
 
-    // Witness data
     for (let i = 0; i < vinCount; i++) {
         const witnessItemsCount = Number(reader.readVarInt());
         const witnessItems: string[] = [];
@@ -90,15 +91,14 @@ function parseSegWitTransaction(reader: BufferReader, rawBuffer: Buffer, version
     }
 
     const locktime = reader.readUInt32();
+    const endOffset = reader.getOffset();
 
-    // TXID for SegWit is double-sha256 of [version][vin][vout][locktime] (WITHOUT marker, flag, and witness)
+    const txBuffer = fullBuffer ? fullBuffer.slice(startOffset, endOffset) : reader.getBuffer().slice(startOffset, endOffset);
     const txid = computeTxid(version, vin, vout, locktime);
-    // WTXID is double-sha256 of the full raw bytes
-    const wtxid = reverseHex(hash256(rawBuffer).toString('hex'));
+    const wtxid = reverseHex(hash256(txBuffer).toString('hex'));
 
-    // Calculate weight and vbytes
     const baseSize = computeBaseSize(version, vin, vout, locktime);
-    const totalSize = rawBuffer.length;
+    const totalSize = txBuffer.length;
     const weight = baseSize * 3 + totalSize;
     const vbytes = Math.ceil(weight / 4);
 
@@ -141,9 +141,9 @@ function parseVout(reader: BufferReader, n: number): Vout {
         n,
         value_sats,
         script_pubkey_hex: scriptPubKeyHex,
-        script_asm: '', // To be filled by disassembler
-        script_type: 'unknown', // To be filled by classifier
-        address: null, // To be filled by classifier
+        script_asm: '',
+        script_type: 'unknown',
+        address: null,
     };
 }
 
@@ -158,11 +158,9 @@ function computeBaseSize(version: number, vin: Vin[], vout: Vout[], locktime: nu
 
 function serializeLegacy(version: number, vin: Vin[], vout: Vout[], locktime: number): Buffer {
     const buffers: Buffer[] = [];
-
     const v = Buffer.alloc(4);
     v.writeUInt32LE(version);
     buffers.push(v);
-
     buffers.push(writeVarInt(vin.length));
     for (const input of vin) {
         buffers.push(Buffer.from(reverseHex(input.txid), 'hex'));
@@ -176,7 +174,6 @@ function serializeLegacy(version: number, vin: Vin[], vout: Vout[], locktime: nu
         seq.writeUInt32LE(input.sequence);
         buffers.push(seq);
     }
-
     buffers.push(writeVarInt(vout.length));
     for (const output of vout) {
         const val = Buffer.alloc(8);
@@ -186,11 +183,9 @@ function serializeLegacy(version: number, vin: Vin[], vout: Vout[], locktime: nu
         buffers.push(writeVarInt(spk.length));
         buffers.push(spk);
     }
-
     const lt = Buffer.alloc(4);
     lt.writeUInt32LE(locktime);
     buffers.push(lt);
-
     return Buffer.concat(buffers);
 }
 

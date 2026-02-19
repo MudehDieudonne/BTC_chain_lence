@@ -1,22 +1,28 @@
 import { Transaction, TransactionReport, Vin } from '../../types/index.js';
-import { parseTransaction } from './transaction-parser.js';
+import { parseTransactionFromReader } from './transaction-parser.js';
 import { classifyOutput, parseOpReturn, classifyInput } from './script-classifier.js';
 import { disassembleScript } from './script-disassembler.js';
 import { deriveAddress } from './address-utils.js';
 import { isRBFSignaling, getLocktimeType, parseRelativeTimelock } from './timelock-utils.js';
+import { BufferReader } from './parser-utils.js';
 
 /**
  * Analyzes a raw transaction and produces a comprehensive report.
- * @param rawTxHex Hex-encoded raw transaction.
- * @param prevouts Optional spent output data for fee calculation.
  */
 export function analyzeTransaction(rawTxHex: string, prevouts: any[] = []): TransactionReport {
     const buffer = Buffer.from(rawTxHex, 'hex');
-    const tx = parseTransaction(buffer);
+    const reader = new BufferReader(buffer);
+    return analyzeTransactionWithReader(reader, prevouts);
+}
+
+/**
+ * Higher-level analysis using a BufferReader.
+ */
+export function analyzeTransactionWithReader(reader: BufferReader, prevouts: any[] = []): TransactionReport {
+    const tx = parseTransactionFromReader(reader);
 
     let totalInputSats = 0;
 
-    // Enrich VINs
     for (const vin of tx.vin) {
         const prevout = prevouts.find(p => p.txid === vin.txid && p.vout === vin.vout);
         if (prevout) {
@@ -28,27 +34,20 @@ export function analyzeTransaction(rawTxHex: string, prevouts: any[] = []): Tran
             vin.address = deriveAddress(prevout.script_pubkey_hex) || undefined;
             vin.script_type = classifyInput(vin, prevout.script_pubkey_hex);
         }
-
         vin.script_asm = disassembleScript(vin.script_sig_hex);
         vin.relative_timelock = parseRelativeTimelock(vin.sequence);
-
-        // For P2WSH/P2SH-P2WSH, disassemble the witness script if present
         if (vin.witness && vin.witness.length > 0 && (vin.script_type === 'p2wsh' || vin.script_type === 'p2sh-p2wsh')) {
             const witnessScript = vin.witness[vin.witness.length - 1];
-            if (witnessScript) {
-                vin.witness_script_asm = disassembleScript(witnessScript);
-            }
+            if (witnessScript) vin.witness_script_asm = disassembleScript(witnessScript);
         }
     }
 
-    // Enrich VOUTs
     let totalOutputSats = 0;
     for (const vout of tx.vout) {
         totalOutputSats += vout.value_sats;
         vout.script_asm = disassembleScript(vout.script_pubkey_hex);
         vout.script_type = classifyOutput(vout.script_pubkey_hex);
         vout.address = deriveAddress(vout.script_pubkey_hex);
-
         if (vout.script_type === 'op_return') {
             const opReturn = parseOpReturn(vout.script_pubkey_hex);
             vout.op_return_data_hex = opReturn.dataHex;
@@ -69,12 +68,6 @@ export function analyzeTransaction(rawTxHex: string, prevouts: any[] = []): Tran
 
     let segwitSavings = null;
     if (tx.segwit && tx.wtxid) {
-        // Total bytes is tx.size_bytes
-        // weight is tx.weight
-        // weight_if_legacy: base_size * 4 (roughly, but we need the exact legacy size if we stripped witness)
-        // Actually BIP141 discount calculation:
-        // savings = 1 - (weight / (total_size * 4))
-        // But the spec asks for weight_if_legacy
         const legacySize = computeLegacySize(tx);
         const weightIfLegacy = legacySize * 4;
         const nw = (tx.weight - tx.size_bytes) / 3;
@@ -105,10 +98,7 @@ export function analyzeTransaction(rawTxHex: string, prevouts: any[] = []): Tran
 }
 
 function computeLegacySize(tx: Transaction): number {
-    // Size = version(4) + vinCount + vins + voutCount + vouts + locktime(4)
-    // Each vin in legacy: txid(32) + vout(4) + scriptSigLen + scriptSig + sequence(4)
-    // Each vout in legacy: value(8) + scriptPubKeyLen + scriptPubKey
-    let size = 8; // version + locktime
+    let size = 8;
     size += varIntSize(tx.vin.length);
     for (const vin of tx.vin) {
         size += 32 + 4 + 4 + varIntSize(vin.script_sig_hex.length / 2) + (vin.script_sig_hex.length / 2);

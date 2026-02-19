@@ -86,6 +86,31 @@ export class BufferReader {
     getOffset(): number {
         return this.offset;
     }
+
+    /**
+     * Sets the current offset in the buffer.
+     * @param offset The new offset.
+     */
+    seek(offset: number): void {
+        if (offset < 0 || offset > this.buffer.length) {
+            throw new Error(`Invalid seek offset: ${offset}`);
+        }
+        this.offset = offset;
+    }
+
+    /**
+     * Returns the remaining part of the buffer.
+     */
+    remainingBuffer(): Buffer {
+        return this.buffer.slice(this.offset);
+    }
+
+    /**
+     * Returns the full buffer.
+     */
+    getBuffer(): Buffer {
+        return this.buffer;
+    }
 }
 
 /**
