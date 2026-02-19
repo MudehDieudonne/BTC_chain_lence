@@ -1,4 +1,7 @@
 #!/bin/bash
-# Chain Lens Web wrapper
-PORT=${PORT:-3000}
-npx ts-node src/web/server/index.ts
+
+# Compile if needed
+# npm run build
+
+# Run the Web server
+node dist/web/server.js

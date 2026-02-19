@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chain Lens | Bitcoin Transaction Visualizer</title>
+    <link rel="stylesheet" href="index.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body class="dark-theme">
+    <header>
+        <div class="container">
+            <div class="logo">
+                <span class="logo-icon">⛓️</span>
+                <h1>Chain Lens</h1>
+            </div>
+            <nav>
+                <ul>
+                    <li><a href="#" class="active" id="nav-tx">Transaction</a></li>
+                    <li><a href="#" id="nav-block">Block</a></li>
+                </ul>
+            </nav>
+        </div>
+    </header>
+
+    <main class="container">
+        <section id="analysis-section" class="card fade-in">
+            <div id="tx-input-container">
+                <h2>Analyze Transaction</h2>
+                <div class="input-group">
+                    <textarea id="tx-hex" placeholder="Paste raw transaction hex here..."></textarea>
+                    <button id="btn-analyze-tx" class="btn-primary">Analyze TX</button>
+                </div>
+            </div>
+
+            <div id="block-input-container" class="hidden">
+                <h2>Analyze Block Data</h2>
+                <p class="subtitle">Upload Bitcoin Core .dat files to visualize block contents</p>
+                <div class="file-inputs">
+                    <div class="file-field">
+                        <label for="blk-file">blk*.dat</label>
+                        <input type="file" id="blk-file" accept=".dat">
+                    </div>
+                    <div class="file-field">
+                        <label for="rev-file">rev*.dat</label>
+                        <input type="file" id="rev-file" accept=".dat">
+                    </div>
+                    <div class="file-field">
+                        <label for="xor-file">xor.dat (optional)</label>
+                        <input type="file" id="xor-file" accept=".dat">
+                    </div>
+                </div>
+                <button id="btn-analyze-block" class="btn-primary">Analyze Block</button>
+            </div>
+        </section>
+
+        <div id="loader" class="hidden">
+            <div class="spinner"></div>
+            <p>Scanning the blockchain...</p>
+        </div>
+
+        <section id="results-section" class="hidden">
+            <!-- Results will be injected here -->
+        </section>
+    </main>
+
+    <script src="app.js" type="module"></script>
+</body>
+</html>

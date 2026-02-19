@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { analyzeTransaction } from '../lib/bitcoin/analyzer.js';
 import { analyzeBlocks } from '../lib/bitcoin/block-analyzer.js';
-import { getXorKey } from '../lib/bitcoin/xor-utils.js';
+import { getXorKey, xorDecode } from '../lib/bitcoin/xor-utils.js';
 
 async function main() {
     const args = process.argv.slice(2);
@@ -30,12 +30,12 @@ async function main() {
                 process.exit(1);
             }
 
-            const blkBuffer = fs.readFileSync(blkPath);
-            const revBuffer = fs.readFileSync(revPath);
             const xorKey = xorPath ? getXorKey(fs.readFileSync(xorPath)) : Buffer.alloc(0);
+            const blkBuffer = xorDecode(fs.readFileSync(blkPath), xorKey);
+            const revBuffer = xorDecode(fs.readFileSync(revPath), xorKey);
 
             console.log(`Analyzing blocks from ${path.basename(blkPath)}...`);
-            const reports = await analyzeBlocks(blkBuffer, revBuffer, xorKey);
+            const reports = await analyzeBlocks(blkBuffer, revBuffer);
 
             for (const report of reports) {
                 const fileName = `block_${report.block_header.block_hash}.json`;
